@@ -2,6 +2,7 @@
 """Stroke planner: turn a photograph into a FudeScript painting.
 
     python3 plan.py photo.jpg out.fude.js --style gogh [--size 1000] [--lang ja] [--title "..."]
+        [--focus x0,y0,x1,y1[:weight]] [--prune 2 | --no-prune] [--join 1]
 
 Works like a painter with brushes of decreasing size (after Hertzmann, "Painterly
 Rendering with Curved Brush Strokes of Multiple Sizes", 1998). For each brush it blurs
@@ -9,13 +10,16 @@ the photo, renders the strokes so far with FudeScript, and puts new curved strok
 the canvas still differs most from the photo. Strokes follow the edges of the image.
 The style file (styles/<name>.json) sets the brushes, stroke lengths, colours and the
 brush program. Each layer becomes a passage ("// @ name") that the player shows.
+Afterwards strokes that do little for the finished picture are dropped (--prune), which
+makes the program and the playback data several times smaller; --join can then join
+nearby strokes of nearly the same colour into longer ones.
 
 The result is computed from the photo: say so wherever the picture is shown.
 Needs Pillow and NumPy, and Node.js for scripts/render.cjs.
 """
 import argparse, colorsys, json, math, os, random, subprocess, sys, tempfile
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -185,7 +189,153 @@ def order_strokes(strokes, w, h, tile, rng):
     return sorted(strokes, key=key)
 
 
+def join_strokes(strokes, r, dist, color_limit, max_pts):
+    """Join strokes into longer paths: where one stroke ends near the start (or end) of
+    another of nearly the same colour and width, continue the brush into it. Fewer,
+    longer strokes make the program shorter; the brush also paints the short gap."""
+    if dist <= 0 or len(strokes) < 2:
+        return strokes
+    reach = dist * r
+    rgb = [tuple(int(s_['color'][i:i + 2], 16) for i in (1, 3, 5)) for s_ in strokes]
+    grid = {}
+    cell = lambda p: (int(p[0] // reach), int(p[1] // reach))
+    for i, s_ in enumerate(strokes):
+        for end, p in ((0, s_['pts'][0]), (1, s_['pts'][-1])):
+            grid.setdefault(cell(p), []).append((i, end))
+    used = [False] * len(strokes)
+    out = []
+    for i, s_ in enumerate(strokes):
+        if used[i]:
+            continue
+        used[i] = True
+        pts, members = list(s_['pts']), [i]
+        while len(pts) < max_pts:
+            tx, ty = pts[-1]
+            cx, cy = cell((tx, ty))
+            best, bd = None, reach
+            for gx in (cx - 1, cx, cx + 1):
+                for gy in (cy - 1, cy, cy + 1):
+                    for j, end in grid.get((gx, gy), ()):
+                        if used[j]:
+                            continue
+                        q = strokes[j]['pts'][0 if end == 0 else -1]
+                        d = math.hypot(q[0] - tx, q[1] - ty)
+                        if d >= bd:
+                            continue
+                        if sum(abs(a - b) for a, b in zip(rgb[i], rgb[j])) > color_limit:
+                            continue
+                        if not 0.8 <= strokes[j]['width'] / s_['width'] <= 1.25:
+                            continue
+                        if len(pts) + len(strokes[j]['pts']) > max_pts:
+                            continue
+                        best, bd = (j, end), d
+            if not best:
+                break
+            j, end = best
+            used[j] = True
+            members.append(j)
+            nxt = strokes[j]['pts'] if end == 0 else strokes[j]['pts'][::-1]
+            pts.extend(nxt)
+        out.append({**s_, 'pts': pts, 'width': sum(strokes[m]['width'] for m in members) / len(members), 'joined': len(members)})
+    return out
+
+
+def prune_strokes(strokes, src, ground, keep, core=0.6, protect=()):
+    """Which strokes to drop because they do little for the finished picture.
+
+    strokes: dicts with 'color', 'width', 'pts' and 'bytes', in drawing order. Going back
+    from the last stroke, a stroke's visible pixels are the ones that no kept later stroke
+    covers (its opaque core, core x width, stands for what it covers). Dropping it would
+    show what lay under it when it was painted. If that costs less error against the photo
+    (RGB, summed over those pixels) than keep x its length in characters, it goes. Strokes
+    that nothing shows of always go; the indices in protect are always kept.
+    After O'Donovan & Ruiz (2024) and Paint by Relaxation (Hertzmann 2001)."""
+    h, w = src.shape[:2]
+    top = np.zeros((h, w), np.int32)
+    laid = []
+    for k, s_ in enumerate(strokes):
+        y0, x0, mk = stroke_mask(s_['pts'], s_['width'] * core, w, h)
+        under = None
+        if mk.size:
+            t = top[y0:y0 + mk.shape[0], x0:x0 + mk.shape[1]]
+            under = t[mk].copy()
+            t[mk] = k + 1
+        laid.append((y0, x0, mk, under))
+    cols = np.array([list(bytes.fromhex(ground[1:]))] + [list(bytes.fromhex(s_['color'][1:])) for s_ in strokes], float)
+    covered = np.zeros((h, w), bool)
+    drop = set()
+    for k in range(len(strokes) - 1, -1, -1):
+        y0, x0, mk, under = laid[k]
+        sl = (slice(y0, y0 + mk.shape[0]), slice(x0, x0 + mk.shape[1])) if mk.size else None
+        if k in protect:
+            if sl:
+                covered[sl] |= mk
+            continue
+        if sl is None:
+            drop.add(k); continue
+        vis = mk & ~covered[sl]
+        if not vis.any():
+            drop.add(k); continue
+        sv = src[sl][vis]
+        gain = (np.abs(sv - cols[under[vis[mk]]]).sum(-1) - np.abs(sv - cols[k + 1]).sum(-1)).sum()
+        if gain < keep * strokes[k]['bytes']:
+            drop.add(k)
+        else:
+            covered[sl] |= mk
+    return drop
+
+
+def prune_layers(layers, src, ground, keep):
+    """prune_strokes over the planned layers; the first layer (the underpainting) stays
+    whole, so that no hole shows the ground."""
+    flat = [s_ for _, ss in layers for s_ in ss]
+    for s_ in flat:
+        s_['bytes'] = len(stroke_line(s_))
+    first = len(layers[0][1]) if layers else 0
+    drop = prune_strokes(flat, src, ground, keep, protect=set(range(first)))
+    out, k = [], 0
+    for name, ss in layers:
+        kept = [s_ for i, s_ in enumerate(ss, k) if i not in drop]
+        k += len(ss)
+        if kept:
+            out.append((name, kept))
+    return out
+
+
+def join_layers(layers, dist, color_limit, max_pts):
+    """join_strokes within each layer, the reach measured in that layer's brush radius."""
+    out = []
+    for name, ss in layers:
+        widths = sorted(s_['width'] for s_ in ss)
+        out.append((name, join_strokes(ss, widths[len(widths) // 2] / 2, dist, color_limit, max_pts)))
+    return out
+
+
 # ---- program ----------------------------------------------------------------
+
+def stroke_mask(pts, width, w, h):
+    """Pixels a stroke covers, approximated as a round-capped polyline: (y0, x0, bool mask)."""
+    pad = width / 2 + 2
+    xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
+    x0, y0 = max(0, int(min(xs) - pad)), max(0, int(min(ys) - pad))
+    x1, y1 = min(w, int(max(xs) + pad) + 1), min(h, int(max(ys) + pad) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return y0, x0, np.zeros((0, 0), bool)
+    im = Image.new('L', (x1 - x0, y1 - y0), 0)
+    d = ImageDraw.Draw(im)
+    q = [(x - x0, y - y0) for x, y in pts]
+    lw = max(1, int(round(width)))
+    if len(q) > 1:
+        d.line(q, fill=255, width=lw, joint='curve')
+    for x, y in (q[0], q[-1]):
+        d.ellipse([x - width / 2, y - width / 2, x + width / 2, y + width / 2], fill=255)
+    return y0, x0, np.asarray(im) > 127
+
+
+def stroke_line(s):
+    flat = ','.join(fmt(c) for p in s['pts'] for c in p)
+    return f"S('{s['color']}',{fmt(s['width'])},{s['touch']},[{flat}]);"
+
 
 def fmt(v):
     v = round(v * 2) / 2
@@ -235,7 +385,8 @@ def marks_of(width, st):
     return 1 if width < small else st.get('marks_per_stroke', 3)
 
 
-def plan(photo, style, size, lang, title, seed, log, focus=None):
+def plan(photo, style, size, lang, title, seed, log, focus=None, join=None, prune=2.0):
+    join = join or {}
     st = json.load(open(style))
     rng = random.Random(seed)
     nrng = np.random.default_rng(seed)
@@ -311,6 +462,15 @@ def plan(photo, style, size, lang, title, seed, log, focus=None):
               else:
                   layers.append((name, strokes))
               log(f'layer {li + 1}/{len(radii)} round {rd + 1} radius {r}: {len(strokes)} strokes, mean error {diff.mean():.1f}')
+        planned = sum(len(s_) for _, s_ in layers)
+        if prune is not None:
+            layers = prune_layers(layers, src, ground, prune)
+            log(f'pruned {planned - sum(len(s_) for _, s_ in layers)} of {planned} strokes (--prune {prune:g})')
+        if join.get('dist', 0) > 0:
+            before = sum(len(s_) for _, s_ in layers)
+            layers = join_layers(layers, join['dist'], join.get('color', 40), join.get('max', 40))
+            log(f'joined {before} strokes into {sum(len(s_) for _, s_ in layers)} (--join {join["dist"]:g})')
+        marks = 1 + sum(marks_of(s_['width'], st) for _, ss in layers for s_ in ss)
         final = render(program(st, w, h, ground, layers, title, lang), tmp)
         err = np.sqrt(((final - src) ** 2).sum(-1)).mean()
         log(f'final mean error {err:.1f} (RGB distance, 0-441), strokes {sum(len(s) for _, s in layers)}, marks {marks}')
@@ -326,11 +486,16 @@ def main():
     ap.add_argument('--lang', default='ja', choices=['ja', 'en'])
     ap.add_argument('--title', default='')
     ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--prune', type=float, default=2, help='after planning, drop strokes that remove less error than this many times their length in characters; hidden strokes always go (default 2; larger = smaller files)')
+    ap.add_argument('--no-prune', action='store_true', help='keep every planned stroke')
+    ap.add_argument('--join', type=float, default=0, help='after pruning, join strokes whose ends are within this many brush radii into longer ones (0 = off; 1 is a good start). Smaller playback data, slightly softer picture')
+    ap.add_argument('--join-color', type=int, default=40, help='largest colour difference (RGB, summed) of strokes that may be joined')
+    ap.add_argument('--join-max', type=int, default=40, help='most points in a joined stroke')
     ap.add_argument('--focus', action='append', help='x0,y0,x1,y1[:weight] region to paint with more care (fractions 0-1 or pixels), e.g. a face. Repeatable.')
     a = ap.parse_args()
     style = a.style if os.path.exists(a.style) else os.path.join(ROOT, 'styles', a.style + '.json')
     title = a.title or os.path.splitext(os.path.basename(a.photo))[0]
-    code = plan(a.photo, style, a.size, a.lang, title, a.seed, lambda m: print(m, file=sys.stderr), a.focus)
+    code = plan(a.photo, style, a.size, a.lang, title, a.seed, lambda m: print(m, file=sys.stderr), a.focus, {'dist': a.join, 'color': a.join_color, 'max': a.join_max}, None if a.no_prune else a.prune)
     with open(a.out, 'w') as f:
         f.write(code)
     print(json.dumps({'out': a.out, 'bytes': len(code.encode())}))

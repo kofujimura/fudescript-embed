@@ -10,7 +10,7 @@ fudescript-embed スキルを使用して筆型のカーソルを動かしなが
 
 ## できること
 
-- **写真から絵のプログラムを作る**: `scripts/plan.py`（計画器）が、太い筆から細い筆へ層ごとに、写真と今の絵の差が大きい所へ曲線のストロークを置きます。画風は `styles/` の `gogh`（ゴッホ風）、`vermeer`（フェルメール風）、`oil`（油絵）。頼まれたときは、エージェントが写真を見て描く方式も使えます。肖像などは、形・光・色・筆の経路を見て決めた指示（recipe）を `scripts/compose-portrait.mjs` が数千〜1万数千の筆に展開します（`reference/vermeer-portrait.md`）。短い習作は直接書きます（`reference/painting-rules.md`）。
+- **写真から絵のプログラムを作る**: `scripts/plan.py`（計画器）が、太い筆から細い筆へ層ごとに、写真と今の絵の差が大きい所へ曲線のストロークを置きます。画風は `styles/` の `gogh`（ゴッホ風）、`vermeer`（フェルメール風）、`oil`（油絵）。描いた後、絵にほとんど効いていない筆（隠れた筆や写真から離れる筆）を間引くので、コードと再生データは間引かない場合の半分から4分の1になります（`--no-prune` で止められます）。`--join 1` を付けると、近くて色の近い筆を一本につないでさらに軽くします。頼まれたときは、エージェントが写真を見て描く方式も使えます。肖像などは、形・光・色・筆の経路を見て決めた指示（recipe）を `scripts/compose-portrait.mjs` が数千〜1万数千の筆に展開します（`reference/vermeer-portrait.md`）。短い習作は直接書きます（`reference/painting-rules.md`）。
 - **再生データを作る**: `scripts/compile.cjs` がプログラムを一度描き、全マークを記録して `.fude.json.gz` にします。記録を再生した絵が FudeScript の通常の描画と画素単位で一致することを毎回確かめます。
 - **埋め込む**: `<fude-painting>` 要素（`runtime/fude-player.js`、約 31 KB、依存なし）。ストローク数・区切り名・進行率の小さな表示（`hud`）、再生ボタンとシークバー（`controls`）、途中のストロークから描き始める設定（`start="1200"`、`start="40%"`、`start="passage:形"`）があります。
 

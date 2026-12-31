@@ -37,6 +37,16 @@ in the target site.
    `0.3,0.05,0.6,0.38:4`. Without it the fine strokes go to the strongest edges anywhere
    in the photo, and faces stay rough.
    Up to a minute or two; it prints the error per layer.
+   After planning it prunes the strokes that do little for the finished picture (hidden
+   ones, and ones that remove less error than `--prune` (default 2) times their length in
+   characters). This makes the program and the playback data two to four times smaller
+   with the same or a slightly better likeness. Larger `--prune` (e.g. 8) is smaller
+   still; `--no-prune` keeps every stroke, for a busier, more broken surface (pruning
+   thins out the deliberately off-colour strokes of `gogh`, so try it when the user wants
+   more lively brushwork). `--join 1` also joins nearby strokes of nearly the same colour
+   into longer ones: about 10% less code and 20% less playback data, slightly softer.
+   Use it when the data must be as small as possible. `scripts/prune.py OLD.fude.js PHOTO
+   NEW.fude.js [--keep 2] [--join 1]` does the same to a program planned before.
    **By eye**, only when the user asks for it (「写真を見て描いて」「自分で描いて」「by eye」,
    no computation from pixels):
    - A portrait or a full painting: read `reference/vermeer-portrait.md`. You write a
@@ -114,7 +124,8 @@ prefer motion off (prefers-reduced-motion) see the finished picture.
 
 ## Files
 
-- `scripts/plan.py` photo → program (stroke planner); `scripts/compose-portrait.mjs` and
+- `scripts/plan.py` photo → program (stroke planner, with pruning and joining); `scripts/prune.py`
+  prunes or joins an existing planner program; `scripts/compose-portrait.mjs` and
   `scripts/portrait-brushes.mjs` by-eye recipe → program; `scripts/render.cjs` program → PNG;
   `scripts/compile.cjs` program → playback data; `scripts/look.py` side-by-side view;
   `scripts/build-runtime.cjs` rebuilds `runtime/fude-player.js` from its source.
@@ -123,13 +134,13 @@ prefer motion off (prefers-reduced-motion) see the finished picture.
 - `reference/` painting rules for the by-eye method, styles, frameworks, options.
 - `examples/index.html` four figures; serve the folder to try them (Van Gogh and Vermeer by
   the planner, three spheres by eye from `spheres-eye.recipe.json`, the agentsdraw portrait).
-- Tests: `node test/player.test.cjs`, `node test/portrait.test.mjs`.
+- Tests: `node test/player.test.cjs`, `node test/portrait.test.mjs`, `python3 test/planner.test.py`.
 
 ## Limits
 
 - At most 30,000 marks per picture (FudeScript's limit); the planner stays under it.
   Canvas up to 1,000,000 pixels.
-- Data size: planner pictures are about 0.3–1 MB; programs with many watercolour fills
+- Data size: pruned planner pictures are about 0.1–0.5 MB (0.3–1 MB with `--no-prune`); programs with many watercolour fills
   can reach a few MB (the New Year card: 2.5 MB).
 - The recording hooks depend on the layout of FudeScript 0.1.0's readable build. If the
   vendored library is updated, `compile.cjs` fails loudly rather than record wrongly.
