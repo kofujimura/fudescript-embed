@@ -32,8 +32,10 @@ in the target site.
    ```sh
    python3 scripts/plan.py PHOTO work/NAME.fude.js --style gogh --title "TITLE" [--focus x0,y0,x1,y1[:weight]]
    ```
-   Look at the photo first. Give `--focus` for the part that must read well (a face, the
-   subject), as fractions of the width and height, e.g. a face at `0.3,0.05,0.6,0.38:4`.
+   Look at the photo first and always give `--focus` for the part that must read well (a
+   face, the subject), as fractions of the width and height, e.g. a face at
+   `0.3,0.05,0.6,0.38:4`. Without it the fine strokes go to the strongest edges anywhere
+   in the photo, and faces stay rough.
    Up to a minute or two; it prints the error per layer.
    Alternative when the user asks for an agent-drawn, readable program ("見て書いて",
    "by eye", no computation from pixels): write the program yourself by looking, following

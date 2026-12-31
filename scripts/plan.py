@@ -150,6 +150,9 @@ def make_stroke(x0, y0, ref, canvas, field, r, st, w, h):
             mine = np.abs(ref[iy, ix] - color).sum()
             if here < mine:
                 break
+        if i > 1 and np.abs(ref[iy, ix] - color).sum() > st.get('max_color_change', 1e9):
+            pts.pop() if len(pts) > 2 else None
+            break
         dx, dy = field[0][iy, ix], field[1][iy, ix]
         n = math.hypot(dx, dy)
         if n < 1e-6:
@@ -195,6 +198,7 @@ def program(st, w, h, ground, layers, title, lang):
         f'// Painted by the fudescript-embed stroke planner, style "{st["name"]}".',
         '// The colours, widths and paths of the strokes were computed from a photograph.',
         f'canvas({{ width: {w}, height: {h} }});',
+        f'const SINGLE = {st.get("single_below", 0)};  // strokes narrower than this are one mark',
         '',
         st['brush'].strip(),
         '',
@@ -247,6 +251,8 @@ def plan(photo, style, size, lang, title, seed, log, focus=None):
     layers = []
     marks = 1
     weights = focus_map(w, h, focus)
+    if not focus:
+        log('note: no --focus given; faces and small subjects get no extra strokes')
     names = NAMES[lang]
     radii = st['radii']
     with tempfile.TemporaryDirectory() as tmp:
