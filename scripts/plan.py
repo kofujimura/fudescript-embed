@@ -185,6 +185,57 @@ def order_strokes(strokes, w, h, tile, rng):
     return sorted(strokes, key=key)
 
 
+def join_strokes(strokes, r, dist, color_limit, max_pts):
+    """Join strokes into longer paths: where one stroke ends near the start (or end) of
+    another of nearly the same colour and width, continue the brush into it. Fewer,
+    longer strokes make the program shorter; the brush also paints the short gap."""
+    if dist <= 0 or len(strokes) < 2:
+        return strokes
+    reach = dist * r
+    rgb = [tuple(int(s_['color'][i:i + 2], 16) for i in (1, 3, 5)) for s_ in strokes]
+    grid = {}
+    cell = lambda p: (int(p[0] // reach), int(p[1] // reach))
+    for i, s_ in enumerate(strokes):
+        for end, p in ((0, s_['pts'][0]), (1, s_['pts'][-1])):
+            grid.setdefault(cell(p), []).append((i, end))
+    used = [False] * len(strokes)
+    out = []
+    for i, s_ in enumerate(strokes):
+        if used[i]:
+            continue
+        used[i] = True
+        pts, members = list(s_['pts']), [i]
+        while len(pts) < max_pts:
+            tx, ty = pts[-1]
+            cx, cy = cell((tx, ty))
+            best, bd = None, reach
+            for gx in (cx - 1, cx, cx + 1):
+                for gy in (cy - 1, cy, cy + 1):
+                    for j, end in grid.get((gx, gy), ()):
+                        if used[j]:
+                            continue
+                        q = strokes[j]['pts'][0 if end == 0 else -1]
+                        d = math.hypot(q[0] - tx, q[1] - ty)
+                        if d >= bd:
+                            continue
+                        if sum(abs(a - b) for a, b in zip(rgb[i], rgb[j])) > color_limit:
+                            continue
+                        if not 0.8 <= strokes[j]['width'] / s_['width'] <= 1.25:
+                            continue
+                        if len(pts) + len(strokes[j]['pts']) > max_pts:
+                            continue
+                        best, bd = (j, end), d
+            if not best:
+                break
+            j, end = best
+            used[j] = True
+            members.append(j)
+            nxt = strokes[j]['pts'] if end == 0 else strokes[j]['pts'][::-1]
+            pts.extend(nxt)
+        out.append({**s_, 'pts': pts, 'width': sum(strokes[m]['width'] for m in members) / len(members), 'joined': len(members)})
+    return out
+
+
 # ---- program ----------------------------------------------------------------
 
 def fmt(v):
@@ -235,7 +286,8 @@ def marks_of(width, st):
     return 1 if width < small else st.get('marks_per_stroke', 3)
 
 
-def plan(photo, style, size, lang, title, seed, log, focus=None):
+def plan(photo, style, size, lang, title, seed, log, focus=None, join=None):
+    join = join or {}
     st = json.load(open(style))
     rng = random.Random(seed)
     nrng = np.random.default_rng(seed)
@@ -299,6 +351,7 @@ def plan(photo, style, size, lang, title, seed, log, focus=None):
                       'pts': pts,
                   })
               strokes = order_strokes(strokes, w, h, st.get('tile', 0.25) * max(w, h), rng)
+              strokes = join_strokes(strokes, r, join.get('dist', 0), join.get('color', 40), join.get('max', 40))
               marks += sum(marks_of(s_['width'], st) for s_ in strokes)
               seq = names[1:6]
               name = seq[round(li * (len(seq) - 1) / max(1, len(radii) - 1))]
@@ -326,11 +379,14 @@ def main():
     ap.add_argument('--lang', default='ja', choices=['ja', 'en'])
     ap.add_argument('--title', default='')
     ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--join', type=float, default=0, help='experimental: join strokes whose ends are within this many brush radii, into longer strokes (0 = off)')
+    ap.add_argument('--join-color', type=int, default=40, help='experimental: largest colour difference (RGB, summed) of strokes that may be joined')
+    ap.add_argument('--join-max', type=int, default=40, help='experimental: most points in a joined stroke')
     ap.add_argument('--focus', action='append', help='x0,y0,x1,y1[:weight] region to paint with more care (fractions 0-1 or pixels), e.g. a face. Repeatable.')
     a = ap.parse_args()
     style = a.style if os.path.exists(a.style) else os.path.join(ROOT, 'styles', a.style + '.json')
     title = a.title or os.path.splitext(os.path.basename(a.photo))[0]
-    code = plan(a.photo, style, a.size, a.lang, title, a.seed, lambda m: print(m, file=sys.stderr), a.focus)
+    code = plan(a.photo, style, a.size, a.lang, title, a.seed, lambda m: print(m, file=sys.stderr), a.focus, {'dist': a.join, 'color': a.join_color, 'max': a.join_max})
     with open(a.out, 'w') as f:
         f.write(code)
     print(json.dumps({'out': a.out, 'bytes': len(code.encode())}))
