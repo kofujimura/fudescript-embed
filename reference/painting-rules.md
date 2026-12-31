@@ -1,8 +1,11 @@
 # Painting by eye (the alternative to the planner)
 
-Use this when the user wants the program written by looking at the photo rather than
-computed from its pixels. The program stays short and readable (a few KB to 15 KB):
-named parts, shapes and brushes that a person can change.
+Use this for a short study written directly by eye, at the size the user asks for (a few
+KB to 15 KB, a few hundred strokes): named parts, shapes and brushes that a person can
+change. For a portrait or a full painting by eye, use the recipe brushes in
+`reference/vermeer-portrait.md`: a few hundred flat fills and lines look like a cartoon.
+The rules below hold in both. "One colour per area" (rule 13) means one base colour; each
+stroke may vary around it, as the recipe brushes do.
 
 Working method (from FudeScript's photograph experiment, paper/photograph/prompt.txt):
 - Study the photo as a whole and enlarged, part by part, and write the shapes, light and

@@ -22,7 +22,7 @@ code{font-size:13px;overflow-wrap:anywhere}
 <body>
 <main>
 <h1>筆で描かれていく図</h1>
-<p class="lead">fudescript-embed の &lt;fude-painting&gt; 要素の試しです。どの絵も FudeScript のプログラムを記録し、筆の動きどおりに再生しています。写真からの2枚は、計画器が写真から筆の色と経路を計算したものです。</p>
+<p class="lead">fudescript-embed の &lt;fude-painting&gt; 要素の試しです。どの絵も FudeScript のプログラムを記録し、筆の動きどおりに再生しています。ゴッホ風とフェルメール風は計画器が写真から筆の色と経路を計算したもの、三つの球は見て書く方式の例です。</p>
 <div class="grid">
 <figure>
 <fude-painting src="scene-gogh.fude.json.gz" poster="scene-gogh.png" hud controls duration="25s" alt="三つの球をゴッホ風の短い筆で描いた絵"><img src="scene-gogh.png" alt="三つの球をゴッホ風の短い筆で描いた絵" width="1000" height="1000" style="width:100%;height:auto"></fude-painting>
@@ -31,6 +31,10 @@ code{font-size:13px;overflow-wrap:anywhere}
 <figure>
 <fude-painting src="astro-vermeer.fude.json.gz" poster="astro-vermeer.png" hud controls start="passage:形" duration="20s" alt="NASAの宇宙飛行士の肖像写真をフェルメール風に描いた絵"><img src="astro-vermeer.png" alt="" width="1000" height="1000" style="width:100%;height:auto"></fude-painting>
 <figcaption>フェルメール風（style: vermeer）。写真は NASA の公式肖像（パブリックドメイン）。区切り「形」から。<code>start="passage:形"</code></figcaption>
+</figure>
+<figure>
+<fude-painting src="spheres-eye.fude.json.gz" poster="spheres-eye.png" hud controls duration="20s" alt="三つの球を見て描いた絵"><img src="spheres-eye.png" alt="三つの球を見て描いた絵" width="1000" height="1000" style="width:100%;height:auto"></fude-painting>
+<figcaption>見て書く方式（recipe、4,729筆）。形や色、筆の流れを見て決め、筆の展開で描いた例。</figcaption>
 </figure>
 <figure>
 <fude-painting src="portrait.fude.json.gz" poster="portrait.png" hud="stroke percent" controls start="40%" start-mode="fast" alt="フェルメールの真珠の耳飾りの少女の習作"><img src="portrait.png" alt="" width="1000" height="1000" style="width:100%;height:auto"></fude-painting>

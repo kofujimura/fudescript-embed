@@ -1,6 +1,6 @@
 ---
 name: fudescript-embed
-description: Turn a photo into a FudeScript painting and embed it in a web site as a figure that paints itself stroke by stroke while a brush-shaped cursor moves, like the "Girl with a Pearl Earring" study on fudescript.agentsdraw.com. Use when asked to embed, add or put a painting that is drawn with a brush cursor, a FudeScript painting of a photo, or a picture "in the style of" a painter (Van Gogh, Vermeer, oil) drawn stroke by stroke, into a page or site under development. Also replays any existing FudeScript program (.fude.js) the same way.
+description: Turn a photo into a FudeScript painting (computed by a stroke planner, or painted by eye from a recipe of brush instructions, for portraits too) and embed it in a web site as a figure that paints itself stroke by stroke while a brush-shaped cursor moves, like the "Girl with a Pearl Earring" study on fudescript.agentsdraw.com. Use when asked to embed, add or put a painting that is drawn with a brush cursor, a FudeScript painting of a photo, or a picture "in the style of" a painter (Van Gogh, Vermeer, oil) drawn stroke by stroke, into a page or site under development. Also replays any existing FudeScript program (.fude.js) the same way.
 ---
 
 # fudescript-embed
@@ -37,16 +37,25 @@ in the target site.
    `0.3,0.05,0.6,0.38:4`. Without it the fine strokes go to the strongest edges anywhere
    in the photo, and faces stay rough.
    Up to a minute or two; it prints the error per layer.
-   Alternative when the user asks for an agent-drawn, readable program ("見て書いて",
-   "by eye", no computation from pixels): write the program yourself by looking, following
-   `reference/painting-rules.md`, and render with `node scripts/render.cjs` to compare.
+   **By eye**, only when the user asks for it (「写真を見て描いて」「自分で描いて」「by eye」,
+   no computation from pixels):
+   - A portrait or a full painting: read `reference/vermeer-portrait.md`. You write a
+     recipe (shapes, light, colours and stroke paths decided by looking) and
+     `node scripts/compose-portrait.mjs work/NAME.recipe.json --out work/NAME.fude.js
+     --stats work/NAME.stats.json --min-strokes 4000` expands it into thousands of
+     broken-colour strokes. Use `--through N` for drafts of the first passages. Work
+     through its checks (likeness, light, skin, eyes, hair and hands, the whole) after the
+     underpainting, after eyes and mouth, and after finishing, in the same request.
+   - A short study the user asks for ("300 strokes", "a quick sketch"): write the program
+     directly, following `reference/painting-rules.md`, and keep their size.
    Mark passages with `// @ name` lines so the counter and cursor have parts to show.
 
 3. **Look at it.** `node scripts/render.cjs work/NAME.fude.js work/NAME.png`, then view
    the PNG beside the photo (`python3 scripts/look.py PHOTO work/NAME.png` makes a
    side-by-side `look.png`). If the subject is weak, run the planner again with a
    stronger or tighter `--focus`; if the style is too strong or weak, adjust the style
-   file (`reference/styles.md`). Two or three tries at most unless asked.
+   file (`reference/styles.md`). Two or three tries at most unless asked (planner only;
+   the by-eye mode follows its own checks).
 
 4. **Compile.**
    ```sh
@@ -77,8 +86,9 @@ in the target site.
 7. **Report**: where the figure is, the file sizes, the number of strokes and passages,
    the options used, and the caption you added. For planner pictures the caption says the
    colours and paths were computed from the photo (e.g. 「写真から筆の色と経路を計算して
-   FudeScriptで描いた絵」); never that an AI looked at the photo and painted it. For a
-   program written by eye, say that it was written by looking at the photo.
+   FudeScriptで描いた絵」); never that an AI looked at the photo and painted it. For the
+   by-eye mode: 「写真を見て形や色、筆の流れを決め、FudeScriptで描きました」, and report the
+   stroke count, number of passages and the check results from your last look.
 
 ## Element options
 
@@ -104,13 +114,16 @@ prefer motion off (prefers-reduced-motion) see the finished picture.
 
 ## Files
 
-- `scripts/plan.py` photo → program (stroke planner); `scripts/render.cjs` program → PNG;
+- `scripts/plan.py` photo → program (stroke planner); `scripts/compose-portrait.mjs` and
+  `scripts/portrait-brushes.mjs` by-eye recipe → program; `scripts/render.cjs` program → PNG;
   `scripts/compile.cjs` program → playback data; `scripts/look.py` side-by-side view;
   `scripts/build-runtime.cjs` rebuilds `runtime/fude-player.js` from its source.
 - `styles/*.json` planner styles. `vendor/fudescript-0.1.0/` the FudeScript library used
   for rendering, with its licenses. The runtime includes FudeScript's MIT notice; keep it.
 - `reference/` painting rules for the by-eye method, styles, frameworks, options.
-- `examples/index.html` three figures; serve the folder to try them (Van Gogh, Vermeer, the agentsdraw portrait).
+- `examples/index.html` four figures; serve the folder to try them (Van Gogh and Vermeer by
+  the planner, three spheres by eye from `spheres-eye.recipe.json`, the agentsdraw portrait).
+- Tests: `node test/player.test.cjs`, `node test/portrait.test.mjs`.
 
 ## Limits
 
