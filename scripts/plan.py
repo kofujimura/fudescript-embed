@@ -15,7 +15,7 @@ Needs Pillow and NumPy, and Node.js for scripts/render.cjs.
 """
 import argparse, colorsys, json, math, os, random, subprocess, sys, tempfile
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -238,6 +238,30 @@ def join_strokes(strokes, r, dist, color_limit, max_pts):
 
 # ---- program ----------------------------------------------------------------
 
+def stroke_mask(pts, width, w, h):
+    """Pixels a stroke covers, approximated as a round-capped polyline: (y0, x0, bool mask)."""
+    pad = width / 2 + 2
+    xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
+    x0, y0 = max(0, int(min(xs) - pad)), max(0, int(min(ys) - pad))
+    x1, y1 = min(w, int(max(xs) + pad) + 1), min(h, int(max(ys) + pad) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return y0, x0, np.zeros((0, 0), bool)
+    im = Image.new('L', (x1 - x0, y1 - y0), 0)
+    d = ImageDraw.Draw(im)
+    q = [(x - x0, y - y0) for x, y in pts]
+    lw = max(1, int(round(width)))
+    if len(q) > 1:
+        d.line(q, fill=255, width=lw, joint='curve')
+    for x, y in (q[0], q[-1]):
+        d.ellipse([x - width / 2, y - width / 2, x + width / 2, y + width / 2], fill=255)
+    return y0, x0, np.asarray(im) > 127
+
+
+def stroke_line(s):
+    flat = ','.join(fmt(c) for p in s['pts'] for c in p)
+    return f"S('{s['color']}',{fmt(s['width'])},{s['touch']},[{flat}]);"
+
+
 def fmt(v):
     v = round(v * 2) / 2
     return str(int(v)) if v == int(v) else str(v)
@@ -286,8 +310,9 @@ def marks_of(width, st):
     return 1 if width < small else st.get('marks_per_stroke', 3)
 
 
-def plan(photo, style, size, lang, title, seed, log, focus=None, join=None):
+def plan(photo, style, size, lang, title, seed, log, focus=None, join=None, price=0.0):
     join = join or {}
+    priced = [0, 0]
     st = json.load(open(style))
     rng = random.Random(seed)
     nrng = np.random.default_rng(seed)
@@ -340,6 +365,7 @@ def plan(photo, style, size, lang, title, seed, log, focus=None, join=None):
               cands.sort(reverse=True)
               cands = cands[:int(budget // per)]
               strokes = []
+              cerr = np.abs(ref - canvas).sum(-1)
               for e, x, y in cands:
                   color, pts = make_stroke(x, y, ref, canvas, (fx, fy), r, st, w, h)
                   if len(pts) < 2:
@@ -350,6 +376,19 @@ def plan(photo, style, size, lang, title, seed, log, focus=None, join=None):
                       'touch': rng.randrange(5),
                       'pts': pts,
                   })
+                  if price > 0 and li > 0:
+                      # Paint by Relaxation: keep a stroke only if the error it removes is worth its bytes
+                      s_ = strokes[-1]
+                      y0, x0, m = stroke_mask(s_['pts'], s_['width'] * 0.95, w, h)
+                      if m.size:
+                          sl = (slice(y0, y0 + m.shape[0]), slice(x0, x0 + m.shape[1]))
+                          c_ = np.array(list(bytes.fromhex(s_['color'][1:])), float)
+                          gain = ((cerr[sl] - np.abs(ref[sl] - c_).sum(-1)) * weights[sl])[m].sum()
+                      else:
+                          gain = 0
+                      priced[0] += 1
+                      if gain < price * len(stroke_line(s_)):
+                          strokes.pop(); priced[1] += 1
               strokes = order_strokes(strokes, w, h, st.get('tile', 0.25) * max(w, h), rng)
               strokes = join_strokes(strokes, r, join.get('dist', 0), join.get('color', 40), join.get('max', 40))
               marks += sum(marks_of(s_['width'], st) for s_ in strokes)
@@ -366,6 +405,7 @@ def plan(photo, style, size, lang, title, seed, log, focus=None, join=None):
               log(f'layer {li + 1}/{len(radii)} round {rd + 1} radius {r}: {len(strokes)} strokes, mean error {diff.mean():.1f}')
         final = render(program(st, w, h, ground, layers, title, lang), tmp)
         err = np.sqrt(((final - src) ** 2).sum(-1)).mean()
+        log(f'priced {priced[0]} strokes, dropped {priced[1]}') if price else None
         log(f'final mean error {err:.1f} (RGB distance, 0-441), strokes {sum(len(s) for _, s in layers)}, marks {marks}')
     return program(st, w, h, ground, layers, title, lang)
 
@@ -382,11 +422,12 @@ def main():
     ap.add_argument('--join', type=float, default=0, help='experimental: join strokes whose ends are within this many brush radii, into longer strokes (0 = off)')
     ap.add_argument('--join-color', type=int, default=40, help='experimental: largest colour difference (RGB, summed) of strokes that may be joined')
     ap.add_argument('--join-max', type=int, default=40, help='experimental: most points in a joined stroke')
+    ap.add_argument('--price', type=float, default=0, help='experimental: keep a stroke only if the error it removes (RGB, summed over its pixels) is at least this many times its length in characters (0 = off)')
     ap.add_argument('--focus', action='append', help='x0,y0,x1,y1[:weight] region to paint with more care (fractions 0-1 or pixels), e.g. a face. Repeatable.')
     a = ap.parse_args()
     style = a.style if os.path.exists(a.style) else os.path.join(ROOT, 'styles', a.style + '.json')
     title = a.title or os.path.splitext(os.path.basename(a.photo))[0]
-    code = plan(a.photo, style, a.size, a.lang, title, a.seed, lambda m: print(m, file=sys.stderr), a.focus, {'dist': a.join, 'color': a.join_color, 'max': a.join_max})
+    code = plan(a.photo, style, a.size, a.lang, title, a.seed, lambda m: print(m, file=sys.stderr), a.focus, {'dist': a.join, 'color': a.join_color, 'max': a.join_max}, a.price)
     with open(a.out, 'w') as f:
         f.write(code)
     print(json.dumps({'out': a.out, 'bytes': len(code.encode())}))
