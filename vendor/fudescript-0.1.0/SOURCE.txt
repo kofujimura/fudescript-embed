@@ -1,0 +1,2 @@
+12a332e54a8d7944b568f2f4d20fc496c707e356 Tue Dec 29 12:10:17 2026 +0900
+Copied from github.com/kofujimura/fudescript npm/ (version 0.1.0)

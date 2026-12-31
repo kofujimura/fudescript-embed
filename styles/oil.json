@@ -1,0 +1,44 @@
+{
+ "name": "oil",
+ "description": "Classical oil study: smooth filbert strokes, many layers, dark ground.",
+ "radii": [
+  48,
+  24,
+  12,
+  6,
+  3
+ ],
+ "share": [
+  0.08,
+  0.12,
+  0.2,
+  0.3,
+  0.3
+ ],
+ "threshold": 22,
+ "blur": 0.5,
+ "field_blur": 1.0,
+ "grid": 1.0,
+ "min_len": 2,
+ "max_len": 10,
+ "step": 1.0,
+ "curvature": 0.6,
+ "width": 2.0,
+ "saturation": 1.0,
+ "contrast": 1.0,
+ "jitter": {
+  "hue": 0.004,
+  "light": 0.015
+ },
+ "ground_shade": 0.45,
+ "tile": 0.25,
+ "brush": "\n// A filbert: thin paint at the rim, more in the middle\n// (below 9 px a single mark, so that fine work fits the mark limit)\nconst filbert = ({ points, width, color, curve }) => width < 9\n  ? [stroke({ brush: 'plain', points, color, curve, width: width * .9, opacity: .85 })]\n  : [[1.04, .28], [.88, .82], [.69, .76]].map(([w, opacity]) =>\n    stroke({ brush: 'plain', points, color, curve, width: width * w, opacity }));\n\n// Pressure where the brush lands and where it lifts\nconst TOUCH = [[0.44,0.24],[0.76,0.28],[0.83,0.65],[0.4,0.54],[0.92,0.86]];\nconst S = (color, width, touch, a) => {\n  const n = a.length / 2;\n  draw(filbert({ color, width, curve: true, points: range(n).map(i =>\n    [a[2 * i], a[2 * i + 1], i === 0 ? TOUCH[touch][0] : i === n - 1 ? TOUCH[touch][1] : 1]) }));\n};",
+ "single_below": 9,
+ "rounds": [
+  1,
+  1,
+  1,
+  2,
+  2
+ ]
+}

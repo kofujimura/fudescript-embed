@@ -1,0 +1,5 @@
+work/
+look.png
+node_modules/
+__pycache__/
+*.ppm

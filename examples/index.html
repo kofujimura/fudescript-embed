@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fudescript-embed の試し</title>
+<meta name="claude:search" content="A test page for the fude-painting element of fudescript-embed. Three paintings made with the FudeScript drawing language are replayed stroke by stroke while a brush-shaped cursor moves over the canvas, with a small stroke counter and playback controls.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f1e7,#17130f);--ink:light-dark(#1d1a16,#efe7da);--muted:light-dark(#6b6155,#a99d8c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1100px;margin:0 auto;padding:28px 16px 60px}
+h1{font-size:clamp(28px,5vw,44px);line-height:1.1;margin:0 0 8px}
+p.lead{color:var(--muted);margin:0 0 28px;max-width:70ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:28px}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--muted);margin-top:4px}
+code{font-size:13px;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<h1>筆で描かれていく図</h1>
+<p class="lead">fudescript-embed の &lt;fude-painting&gt; 要素の試しです。どの絵も FudeScript のプログラムを記録し、筆の動きどおりに再生しています。写真からの2枚は、計画器が写真から筆の色と経路を計算したものです。</p>
+<div class="grid">
+<figure>
+<fude-painting src="scene-gogh.fude.json.gz" poster="scene-gogh.png" hud controls duration="25s" alt="三つの球をゴッホ風の短い筆で描いた絵"><img src="scene-gogh.png" alt="三つの球をゴッホ風の短い筆で描いた絵" width="1000" height="1000" style="width:100%;height:auto"></fude-painting>
+<figcaption>ゴッホ風（style: gogh）。最初から。<code>hud controls duration="25s"</code></figcaption>
+</figure>
+<figure>
+<fude-painting src="astro-vermeer.fude.json.gz" poster="astro-vermeer.png" hud controls start="passage:形" duration="20s" alt="NASAの宇宙飛行士の肖像写真をフェルメール風に描いた絵"><img src="astro-vermeer.png" alt="" width="1000" height="1000" style="width:100%;height:auto"></fude-painting>
+<figcaption>フェルメール風（style: vermeer）。写真は NASA の公式肖像（パブリックドメイン）。区切り「形」から。<code>start="passage:形"</code></figcaption>
+</figure>
+<figure>
+<fude-painting src="portrait.fude.json.gz" poster="portrait.png" hud="stroke percent" controls start="40%" start-mode="fast" alt="フェルメールの真珠の耳飾りの少女の習作"><img src="portrait.png" alt="" width="1000" height="1000" style="width:100%;height:auto"></fude-painting>
+<figcaption>fudescript.agentsdraw.com の習作（portrait.fude.js）をそのまま再生。40% まで早送りしてから。<code>start="40%" start-mode="fast"</code></figcaption>
+</figure>
+</div>
+</main>
+<script src="fude-player.js" defer></script>
+</body>
+</html>
